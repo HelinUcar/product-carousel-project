@@ -1,13 +1,19 @@
 (() => {
     const init = async () => {
         if (!isHomePage()) return console.log("wrong page");
+        if (document.querySelector('.you-might-like')) return console.log("Carousel zaten yüklenmiş!");
+        if (!document.querySelector(`.${appendLocationClass}`)) return console.log(`.${appendLocationClass} bulunamadı, carousel eklenemedi.`);
         await loadJQuery();
         buildHtml();
         buildCss();
-        await fetchProducts();
+        const hasProducts = await fetchProducts();
+        if (!hasProducts) {
+            // Ürün yoksa sayfada boş bir bölüm bırakma.
+            document.querySelector('.you-might-like').remove();
+            return;
+        }
         setNavigation();
         setEvents();
-
     }
     const LOCAL_STORAGE_KEY = "ebebekCarouselProducts";
     const FAVORITES_KEY = "ebebekFavorites";
@@ -54,10 +60,6 @@
     const isHomePage = () => location.hostname === 'www.e-bebek.com' && location.pathname === '/';
 
     const buildHtml = () => {
-        if (document.querySelector('.you-might-like')) {
-            console.log('HTML zaten yüklenmiş!');
-            return;
-        }
         const html = `
             <section class="you-might-like">
                 <div class="carousel-container">
@@ -68,13 +70,13 @@
                             </div>
                         </div>
                         <div class="carousel">
-                            <button aria-label="back" class="carousel-prev"></button>
+                            <button aria-label="Önceki ürünler" class="carousel-prev"></button>
                             <div class="carousel-body">
                                 <div class="carousel-track">
                                 </div>
                             </div>
                             
-                            <button aria-label="next" class="carousel-next"></button>
+                            <button aria-label="Sonraki ürünler" class="carousel-next"></button>
                         </div>
                     </div>
                 </div>
@@ -176,6 +178,16 @@
                 .carousel .carousel-prev:hover {
                     background-color: #fff;
                     border: 1px solid #f28e00;
+                }
+
+                .carousel .carousel-next:disabled,
+                .carousel .carousel-prev:disabled {
+                    opacity: 0.4;
+                    cursor: default;
+                }
+
+                .image-wrapper .item-image.missing {
+                    visibility: hidden;
                 }
 
                 .carousel-body {
@@ -424,7 +436,7 @@
                 }
 
                 @media (max-width: 576px) {
-                    .container {
+                    .you-might-like .container {
                         max-width: 100vw;
                         padding-left: 15px;
                         padding-right: 15px
@@ -432,37 +444,37 @@
                 }
 
                 @media (min-width: 576px) {
-                    .container {
+                    .you-might-like .container {
                         max-width: 540px
                     }
                 }
 
                 @media (min-width: 768px) {
-                    .container {
+                    .you-might-like .container {
                         max-width: 720px
                     }
                 }
 
                 @media (min-width: 992px) {
-                    .container {
+                    .you-might-like .container {
                         max-width: 960px
                     }
                 }
 
                 @media (min-width: 1280px) {
-                    .container {
+                    .you-might-like .container {
                         max-width: 1180px
                     }
                 }
 
                 @media (min-width: 1480px) {
-                    .container {
+                    .you-might-like .container {
                         max-width: 1296px
                     }
                 }
 
                 @media (min-width: 1580px) {
-                    .container {
+                    .you-might-like .container {
                         max-width: 1320px
                     }
                 }
@@ -510,38 +522,35 @@
         }
     };
 
-    const fetchProducts = async () => {
-        let onPending = true;
-
-        if (onPending) {
-            console.log("Yükleniyor:", onPending);
-        }
-        
+    const loadProducts = async () => {
         const cachedProducts = cachedData(LOCAL_STORAGE_KEY);
         if (cachedProducts) {
-            console.log("Veriler önbellekten yüklendi:");
-            console.table(cachedProducts);
-            renderProducts(cachedProducts);
-            onPending = false;
-        } else {
-            try {
-                const response = await fetch(productURL);
-                let products = await response.json();
-                products = products.map(product => ({
-                    ...product,
-                    discount: calculateDiscount(product.price, product.original_price)
-                }));
-                cacheData(LOCAL_STORAGE_KEY, products);
-                console.log("Veriler sunucudan yüklendi:");
-                console.table(products);
-                renderProducts(products);
-                onPending = false;
-            }
-            catch (e) {
-                console.log("Hata oluştu", e);
-            }
+            console.log("Veriler önbellekten yüklendi.");
+            return cachedProducts;
         }
-    }
+        const response = await fetch(productURL);
+        if (!response.ok) throw new Error(`Ürünler alınamadı (HTTP ${response.status})`);
+        const products = (await response.json()).map(product => ({
+            ...product,
+            discount: calculateDiscount(product.price, product.original_price)
+        }));
+        cacheData(LOCAL_STORAGE_KEY, products);
+        console.log("Veriler sunucudan yüklendi.");
+        return products;
+    };
+
+    /** Ürünleri ekrana basar; gösterilecek ürün yoksa false döner. */
+    const fetchProducts = async () => {
+        console.log("Ürünler yükleniyor...");
+        try {
+            const products = await loadProducts();
+            renderProducts(products);
+            return products.length > 0;
+        } catch (e) {
+            console.error("Hata oluştu:", e);
+            return false;
+        }
+    };
 
     const getRandomBadges = () => {
         const result = [];
@@ -620,7 +629,7 @@
                         <div class="item-badge">
                              ${badgeHtml}
                         </div>
-                        <button class="item-favorite" alt="heart" data-id="${product.id}">
+                        <button class="item-favorite" aria-label="Favorilere ekle" aria-pressed="false" data-id="${product.id}">
                             <svg width="26" height="23" viewBox="0 0 26 23" fill="none" xmlns="http://www.w3.org/2000/svg">
                                 <g id="Group 3">
                                     <g id="heart">
@@ -649,17 +658,24 @@
                 </div>
             `;
             carouselBody.append(productHtml);
-
-
-            document.querySelectorAll('.item-favorite').forEach(button => {
-                if (favorites.includes(button.dataset.id)) {
-                    button.classList.add('favorite');
-                }
-            });
-
         });
 
+        document.querySelectorAll('.item-favorite').forEach(button => {
+            setFavouriteState(button, favorites.includes(button.dataset.id));
+        });
+
+        // Bazı ürün görselleri artık yayında değil; kırık resim yerine boş bir alan göster.
+        document.querySelectorAll('.item-image').forEach(image => {
+            const hide = () => image.classList.add('missing');
+            image.addEventListener('error', hide);
+            if (image.complete && image.naturalWidth === 0) hide();
+        });
     }
+
+    const setFavouriteState = (button, isFavourite) => {
+        button.classList.toggle('favorite', isFavourite);
+        button.setAttribute('aria-pressed', String(isFavourite));
+    };
 
     const setEvents = () => {
         $(document).off('click', '.item-favorite');
@@ -681,10 +697,10 @@
         const index = String(id);
         if (favorites.includes(index)) {
             favorites = favorites.filter(favId => favId !== index);
-            button.classList.remove('favorite');
+            setFavouriteState(button, false);
         } else {
             favorites.push(index);
-            button.classList.add('favorite');
+            setFavouriteState(button, true);
         }
         localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
     };
@@ -700,10 +716,13 @@
         let position = 0;
 
         const calculateDimensions = () => {
+            // Ekran boyutu değişince aynı üründe kal, kartlar yarım görünmesin.
+            const index = itemWidth ? Math.round(position / itemWidth) : 0;
             itemWidth = items[0].getBoundingClientRect().width + 15;
-            visibleItems = Math.floor(track.offsetWidth / itemWidth);
+            // Kart genişlikleri küsuratlı olabilir; Math.floor bir kartı eksik sayabilir.
+            visibleItems = Math.round(track.offsetWidth / itemWidth);
             maxScroll = Math.max((items.length - visibleItems) * itemWidth, 0);
-            position = Math.min(position, maxScroll);
+            position = Math.min(index * itemWidth, maxScroll);
             updateTransform();
             updateNavigationButtons();
         };
